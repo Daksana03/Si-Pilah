@@ -7,21 +7,25 @@ use App\Models\Commodity;
 use App\Models\CommodityVoucher;
 use App\Models\LedgerMutation;
 use App\Models\PickupRequest;
+use App\Models\User;
 use App\Models\WasteCategory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class DashboardController extends Controller
 {
     public function index()
     {
+        /** @var User $user */
         $user = Auth::user();
         $wasteCategories = WasteCategory::orderBy('name')->get();
         $commodities = Commodity::where('stock', '>', 0)->orderBy('price')->get();
-        $pickups = $user->pickupRequests()->take(10)->get();
-        $mutations = $user->ledgerMutations()->take(15)->get();
+        // shortcut: dua daftar berbagi parameter ?page, pisahkan nama halaman bila perlu
+        $pickups = $user->pickupRequests()->paginate(10);
+        $mutations = $user->ledgerMutations()->paginate(15);
         $vouchers = $user->vouchers()->with('commodity')->take(10)->get();
 
         $totalWeightSetor = PickupRequest::where('user_id', $user->id)
@@ -51,6 +55,7 @@ class DashboardController extends Controller
             'pickup_address.min' => 'Alamat penjemputan mohon diisi lengkap.',
         ]);
 
+        /** @var User $user */
         $user = Auth::user();
 
         // Simpan alamat default user jika belum ada
@@ -70,29 +75,60 @@ class DashboardController extends Controller
         return back()->with('success', 'Jadwal penjemputan sampah berhasil diajukan! Menunggu konfirmasi Admin/Petugas.');
     }
 
+    public function cancelPickup(PickupRequest $pickup)
+    {
+        if ((int) $pickup->user_id !== (int) Auth::id()) {
+            abort(403);
+        }
+
+        if ($pickup->status !== 'menunggu') {
+            return back()->withErrors(['pickup' => 'Hanya pengajuan yang belum dijemput yang bisa dibatalkan.']);
+        }
+
+        $pickup->update(['status' => 'dibatalkan']);
+
+        return back()->with('success', 'Pengajuan penjemputan dibatalkan. Silakan ajukan jadwal baru bila diperlukan.');
+    }
+
+    public function updateProfile(Request $request)
+    {
+        $validated = $request->validate([
+            'phone' => ['nullable', 'string', 'max:25'],
+            'address' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        /** @var User $user */
+        $user = Auth::user();
+        $user->update($validated);
+
+        return back()->with('success', 'Profil Anda diperbarui. Alamat ini dipakai sebagai alamat penjemputan default.');
+    }
+
     public function redeemCommodity(Request $request)
     {
-        $request->validate([
+        $validated = $request->validate([
             'commodity_id' => ['required', 'exists:commodities,id'],
             'quantity' => ['required', 'integer', 'min:1', 'max:5'],
         ]);
 
-        $user = Auth::user();
-        $commodity = Commodity::findOrFail($request->commodity_id);
-        $qty = (int) $request->quantity;
-        $totalCost = $commodity->price * $qty;
+        $voucher = DB::transaction(function () use ($validated) {
+            // Kunci baris saldo & stok agar dua penukaran bersamaan tidak lolos validasi
+            $user = User::whereKey(Auth::id())->lockForUpdate()->firstOrFail();
+            $commodity = Commodity::whereKey($validated['commodity_id'])->lockForUpdate()->firstOrFail();
 
-        if ($commodity->stock < $qty) {
-            return back()->withErrors(['redeem' => 'Stok komoditas di gudang tidak mencukupi.']);
-        }
+            $qty = (int) $validated['quantity'];
+            $totalCost = (float) $commodity->price * $qty;
 
-        if ($user->balance < $totalCost) {
-            return back()->withErrors(['redeem' => 'Saldo tabungan sampah Anda tidak mencukupi untuk penukaran ini.']);
-        }
+            if ((int) $commodity->stock < $qty) {
+                throw ValidationException::withMessages(['redeem' => 'Stok komoditas di gudang tidak mencukupi.']);
+            }
 
-        DB::transaction(function () use ($user, $commodity, $qty, $totalCost) {
+            if ((float) $user->balance < $totalCost) {
+                throw ValidationException::withMessages(['redeem' => 'Saldo tabungan sampah Anda tidak mencukupi untuk penukaran ini.']);
+            }
+
             // 1. Potong saldo user (stok gudang berkurang saat admin memvalidasi voucher)
-            $newBalance = $user->balance - $totalCost;
+            $newBalance = (float) $user->balance - $totalCost;
             $user->update(['balance' => $newBalance]);
 
             // 2. Catat mutasi debit di Buku Besar (Ledger)
@@ -105,8 +141,8 @@ class DashboardController extends Controller
             ]);
 
             // 3. Terbitkan Kode Voucher Unik
-            CommodityVoucher::create([
-                'voucher_code' => 'VCH-'.strtoupper(Str::random(6)),
+            return CommodityVoucher::create([
+                'voucher_code' => 'VCH-'.strtoupper(Str::random(10)),
                 'user_id' => $user->id,
                 'commodity_id' => $commodity->id,
                 'quantity' => $qty,
@@ -115,6 +151,6 @@ class DashboardController extends Controller
             ]);
         });
 
-        return back()->with('success', "Berhasil menukar {$qty}x {$commodity->name}! Tunjukkan kode voucher ke Admin Pengelola untuk validasi pengambilan barang.");
+        return back()->with('success', "Berhasil menukar {$voucher->quantity}x {$voucher->commodity->name}! Tunjukkan kode voucher {$voucher->voucher_code} ke Admin Pengelola untuk validasi pengambilan barang.");
     }
 }

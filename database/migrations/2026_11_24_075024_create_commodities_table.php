@@ -19,7 +19,7 @@ return new class extends Migration
             $table->string('unit')->default('paket');
             $table->timestamps();
         });
-}
+    }
 
     /**
      * Reverse the migrations.

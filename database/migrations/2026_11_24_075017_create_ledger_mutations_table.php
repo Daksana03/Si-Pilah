@@ -10,7 +10,7 @@ return new class extends Migration
      * Run the migrations.
      */
     public function up(): void
-{
+    {
         Schema::create('ledger_mutations', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
@@ -19,8 +19,8 @@ return new class extends Migration
             $table->decimal('balance_after', 12, 2);
             $table->string('description');
             $table->timestamps();
-    });
-}
+        });
+    }
 
     /**
      * Reverse the migrations.

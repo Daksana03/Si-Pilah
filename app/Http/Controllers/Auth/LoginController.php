@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -27,10 +28,13 @@ class LoginController extends Controller
         if (Auth::attempt($credentials, $request->boolean('remember'))) {
             $request->session()->regenerate();
 
-            return match (Auth::user()->role) {
-                'admin'   => redirect()->intended('/admin/dashboard'),
+            /** @var User $user */
+            $user = Auth::user();
+
+            return match ($user->role) {
+                'admin' => redirect()->intended('/admin/dashboard'),
                 'petugas' => redirect()->intended('/petugas/dashboard'),
-                default   => redirect()->intended('/warga/dashboard'),
+                default => redirect()->intended('/warga/dashboard'),
             };
         }
 

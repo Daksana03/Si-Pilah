@@ -5,13 +5,17 @@ use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Petugas\DashboardController as PetugasDashboardController;
 use App\Http\Controllers\Warga\DashboardController as WargaDashboardController;
+use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
 // 1. Smart Root Redirect (Prevents infinite loop when already logged in)
 Route::get('/', function () {
     if (Auth::check()) {
-        return match (Auth::user()->role) {
+        /** @var User $user */
+        $user = Auth::user();
+
+        return match ($user->role) {
             'admin' => redirect()->route('admin.dashboard'),
             'petugas' => redirect()->route('petugas.dashboard'),
             default => redirect()->route('warga.dashboard'),
@@ -27,7 +31,7 @@ Route::get('/home', fn () => redirect('/'));
 // 2. Guest Routes (Only accessible when logged out)
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'showLoginForm'])->name('login');
-    Route::post('/login', [LoginController::class, 'login'])->name('login.post');
+    Route::post('/login', [LoginController::class, 'login'])->name('login.post')->middleware('throttle:5,1');
 
     // Google OAuth 2.0 (Exclusively for Warga / Nasabah)
     Route::get('/auth/google', [GoogleAuthController::class, 'redirectToGoogle'])->name('auth.google');
@@ -58,12 +62,17 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::put('/commodities/{commodity}', [AdminDashboardController::class, 'updateCommodity'])->name('commodities.update');
     Route::delete('/commodities/{commodity}', [AdminDashboardController::class, 'destroyCommodity'])->name('commodities.destroy');
 
+    Route::post('/weighings', [AdminDashboardController::class, 'storeDropOff'])->name('weighings.store');
+
     Route::post('/vouchers/{voucher}/validate', [AdminDashboardController::class, 'validateVoucher'])->name('vouchers.validate');
+    Route::get('/sales/export', [AdminDashboardController::class, 'exportSales'])->name('sales.export');
     Route::post('/sales', [AdminDashboardController::class, 'storeSale'])->name('sales.store');
 });
 
 Route::middleware(['auth', 'role:warga'])->prefix('warga')->name('warga.')->group(function () {
     Route::get('/dashboard', [WargaDashboardController::class, 'index'])->name('dashboard');
     Route::post('/pickup', [WargaDashboardController::class, 'storePickup'])->name('pickup.store');
+    Route::post('/pickup/{pickup}/cancel', [WargaDashboardController::class, 'cancelPickup'])->name('pickup.cancel');
+    Route::post('/profile', [WargaDashboardController::class, 'updateProfile'])->name('profile.update');
     Route::post('/redeem', [WargaDashboardController::class, 'redeemCommodity'])->name('commodity.redeem');
 });

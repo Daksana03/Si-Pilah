@@ -1,58 +1,84 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Si-Pilah — Sistem Informasi Bank Sampah Induk
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Aplikasi web bank sampah: warga menyetor sampah terpilah, sampah ditimbang dan dikonversi jadi saldo tabungan, saldo ditukar dengan sembako/pupuk lewat voucher, dan admin menjual limbah terkumpul ke pabrik daur ulang.
 
-## About Laravel
+## Peran & fitur
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+**Warga (nasabah)**
+- Ajukan jadwal penjemputan atau antar sendiri sampah ke kantor.
+- Batalkan pengajuan selama statusnya masih *menunggu*.
+- Buku besar (ledger) transparan: setiap kredit setoran dan debit penukaran.
+- Tukar saldo menjadi voucher komoditas (beras, minyak, gula, pupuk).
+- Kelola profil (nomor WhatsApp & alamat default penjemputan).
+- Masuk dengan email/kata sandi atau Google OAuth.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+**Petugas lapangan**
+- Antrean penjemputan, mulai jemput, timbang per kategori (harga dikunci saat transaksi).
+- Koreksi atau batalkan penimbangan selama belum diselesaikan.
+- Riwayat penimbangan pribadi.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+**Admin pengelola**
+- Master kategori sampah (harga beli warga & harga jual pabrik) dan stok terkumpul.
+- Katalog komoditas dan validasi voucher warga.
+- **Timbangan manual**: input setoran warga yang datang langsung ke kantor.
+- Catat penjualan limbah ke pabrik, rekapitulasi bulanan, ekspor CSV.
+- Rekap sampah masuk per kategori beserta saldo yang dibayarkan.
 
-## Learning Laravel
+## Teknologi
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+- PHP 8.3+ / Laravel 13
+- MySQL (default) atau SQLite
+- Blade + CSS kustom (`public/css`), JavaScript ringan (`public/js`)
+- Laravel Socialite (login Google), Pest (test)
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Instalasi
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+```sh
+composer install
+copy .env.example .env      # macOS/Linux: cp .env.example .env
+php artisan key:generate
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Sesuaikan koneksi database di `.env` (bawaan: MySQL, database `si_pilah`, user `root`). Untuk SQLite cukup set `DB_CONNECTION=sqlite` dan buat `database/database.sqlite`.
 
-## Contributing
+```sh
+php artisan migrate --seed
+php artisan serve
+```
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+Seeder mengisi kategori sampah, komoditas, dan tiga akun demo.
 
-## Code of Conduct
+## Akun demo
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+| Peran   | Email                | Kata sandi  |
+| ------- | -------------------- | ----------- |
+| Admin   | admin@sipilah.test   | password123 |
+| Petugas | petugas@sipilah.test | password123 |
+| Warga   | warga@sipilah.test   | password123 |
 
-## Security Vulnerabilities
+Akun ini hanya untuk pengembangan. Jangan jalankan seeder di server produksi.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## Login Google (opsional)
 
-## License
+Isi `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, dan `GOOGLE_REDIRECT_URI` (default `${APP_URL}/auth/google/callback`) di `.env`. Login Google hanya untuk akun warga dan email harus sudah terverifikasi di Google.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Jika sertifikat CA lokal bermasalah saat pengembangan, set `GOOGLE_INSECURE_HTTP=true`. Jangan pernah mengaktifkannya di server.
+
+## Test
+
+```sh
+php artisan test
+```
+
+Test memakai SQLite in-memory (lihat `phpunit.xml`), jadi tidak mengganggu data pengembangan.
+
+## Struktur singkat
+
+```
+app/Http/Controllers/{Admin,Petugas,Warga}/DashboardController.php  # logika per peran
+app/Models/                                                         # User, PickupRequest, PickupItem, ...
+resources/views/{admin,petugas,warga}/dashboard.blade.php           # tampilan per peran
+public/js/warga-dashboard.js                                        # tab & modal konfirmasi penukaran
+routes/web.php                                                      # seluruh rute
+tests/Feature/                                                      # test alur per peran
+```

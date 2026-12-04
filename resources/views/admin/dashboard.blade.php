@@ -76,6 +76,7 @@
             <button type="button" class="tab-btn active" data-target="tab-kategori">🏷️ Kategori Sampah</button>
             <button type="button" class="tab-btn" data-target="tab-komoditas">🌾 Katalog Komoditas</button>
             <button type="button" class="tab-btn" data-target="tab-voucher">🎫 Validasi Voucher ({{ $voucherPending }})</button>
+            <button type="button" class="tab-btn" data-target="tab-timbangan">⚖️ Timbangan Manual</button>
             <button type="button" class="tab-btn" data-target="tab-penjualan">🏭 Penjualan Limbah</button>
         </nav>
 
@@ -380,9 +381,12 @@
 
 
             <div class="card" style="margin-top: 1.5rem;">
-                <div class="card-header">
-                    <h3>Riwayat Penjualan Terakhir</h3>
-                    <p>15 transaksi terbaru ke mitra pabrik daur ulang.</p>
+                <div class="card-header" style="display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: flex-start;">
+                    <div>
+                        <h3>Riwayat Penjualan Limbah</h3>
+                        <p>Semua transaksi ke mitra pabrik daur ulang, 15 per halaman.</p>
+                    </div>
+                    <a href="{{ route('admin.sales.export') }}" class="btn btn-sm">⬇️ Unduh CSV</a>
                 </div>
                 @if ($sales->isEmpty())
                     <div class="empty-state">Belum ada penjualan limbah.</div>
@@ -408,6 +412,113 @@
                                         <td>Rp {{ number_format($sale->price_per_unit, 0, ',', '.') }}</td>
                                         <td class="text-credit">Rp {{ number_format($sale->total, 0, ',', '.') }}</td>
                                         <td>{{ $sale->buyer ?? '-' }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                    @include('partials.pager', ['paginator' => $sales])
+                @endif
+            </div>
+        </section>
+        <!-- TAB 5: TIMBANGAN MANUAL WARGA YANG DATANG LANGSUNG -->
+        <section id="tab-timbangan" class="tab-panel">
+            <div class="two-col-grid">
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Input Timbangan Manual</h3>
+                        <p>Untuk warga yang mengantar sendiri sampahnya ke kantor. Isi berat per kategori, saldo warga langsung dikreditkan.</p>
+                    </div>
+                    <form action="{{ route('admin.weighings.store') }}" method="POST" class="form-stack">
+                        @csrf
+                        <div class="form-group">
+                            <label for="drop-user">Warga / Nasabah</label>
+                            <select id="drop-user" name="user_id" required>
+                                <option value="">— Pilih warga —</option>
+                                @foreach ($wargaList as $warga)
+                                    <option value="{{ $warga->id }}" @selected((string) old('user_id') === (string) $warga->id)>
+                                        {{ $warga->name }} • saldo Rp {{ number_format((float) $warga->balance, 0, ',', '.') }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="form-row">
+                            @foreach ($wasteCategories as $cat)
+                                <div class="form-group">
+                                    <label for="drop-w-{{ $cat->id }}">{{ $cat->name }} (Rp {{ number_format($cat->buy_price, 0, ',', '.') }}/{{ $cat->unit }})</label>
+                                    <input type="number" id="drop-w-{{ $cat->id }}" name="weights[{{ $cat->id }}]" step="0.1" min="0.1" max="500" placeholder="0" value="{{ old('weights.'.$cat->id) }}">
+                                </div>
+                            @endforeach
+                        </div>
+                        <button type="submit" class="btn btn-primary">Simpan Timbangan &amp; Kreditkan Saldo</button>
+                    </form>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Riwayat Setoran Langsung</h3>
+                        <p>10 setoran terakhir yang ditimbang di kantor, tanpa penjemputan petugas.</p>
+                    </div>
+                    @if ($dropOffs->isEmpty())
+                        <div class="empty-state">Belum ada warga yang menyetor langsung.</div>
+                    @else
+                        <div class="table-responsive">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Waktu</th>
+                                        <th>Warga</th>
+                                        <th>Rincian</th>
+                                        <th>Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($dropOffs as $drop)
+                                        <tr>
+                                            <td>{{ $drop->created_at->format('d/m/Y H:i') }}</td>
+                                            <td>{{ $drop->user->name }}</td>
+                                            <td>
+                                                @foreach ($drop->items as $item)
+                                                    {{ $item->category->name }}: {{ number_format((float) $item->weight, 2, ',', '.') }} {{ $item->category->unit }}<br>
+                                                @endforeach
+                                            </td>
+                                            <td class="text-credit">
+                                                {{ number_format((float) $drop->total_weight, 2, ',', '.') }} kg<br>
+                                                +Rp {{ number_format((float) $drop->total_earned, 0, ',', '.') }}
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                        @include('partials.pager', ['paginator' => $dropOffs])
+                    @endif
+                </div>
+            </div>
+
+            <div class="card" style="margin-top: 1.5rem;">
+                <div class="card-header">
+                    <h3>Sampah Masuk per Kategori</h3>
+                    <p>Akumulasi seluruh setoran warga (penjemputan petugas dan setoran langsung) beserta nilai saldo yang dibayarkan.</p>
+                </div>
+                @if ($incomingByCategory->isEmpty())
+                    <div class="empty-state">Belum ada sampah yang ditimbang.</div>
+                @else
+                    <div class="table-responsive">
+                        <table class="data-table">
+                            <thead>
+                                <tr>
+                                    <th>Kategori</th>
+                                    <th>Total Berat Masuk</th>
+                                    <th>Saldo Dibayarkan</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($incomingByCategory as $row)
+                                    <tr>
+                                        <td><strong>{{ $row['name'] }}</strong></td>
+                                        <td>{{ number_format($row['weight'], 2, ',', '.') }} {{ $row['unit'] }}</td>
+                                        <td class="text-credit">Rp {{ number_format($row['value'], 0, ',', '.') }}</td>
                                     </tr>
                                 @endforeach
                             </tbody>

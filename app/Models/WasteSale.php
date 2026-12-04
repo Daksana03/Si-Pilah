@@ -16,6 +16,9 @@ class WasteSale extends Model
     protected function casts(): array
     {
         return [
+            'weight' => 'decimal:2',
+            'price_per_unit' => 'decimal:2',
+            'total' => 'decimal:2',
             'sold_at' => 'date',
         ];
     }

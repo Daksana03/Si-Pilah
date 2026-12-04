@@ -17,4 +17,13 @@ class PickupItem extends Model
     {
         return $this->belongsTo(WasteCategory::class, 'waste_category_id');
     }
+
+    protected function casts(): array
+    {
+        return [
+            'weight' => 'decimal:2',
+            'unit_price' => 'decimal:2',
+            'subtotal' => 'decimal:2',
+        ];
+    }
 }

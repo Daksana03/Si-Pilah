@@ -2,6 +2,7 @@
 
 use App\Models\Commodity;
 use App\Models\CommodityVoucher;
+use App\Models\LedgerMutation;
 use App\Models\PickupRequest;
 use App\Models\User;
 use App\Models\WasteCategory;
@@ -58,6 +59,7 @@ test('admin dashboard renders all management modules', function () {
         ->assertOk()
         ->assertSee('Kategori Sampah')
         ->assertSee('Katalog Komoditas')
+        ->assertSee('Timbangan Manual')
         ->assertSee('Rekapitulasi Bulanan');
 });
 
@@ -160,6 +162,115 @@ test('waste sale cannot exceed collected stock', function () {
 
     expect(WasteSale::count())->toBe(0)
         ->and((float) $category->fresh()->stock)->toBe(10.0);
+});
+
+test('admin can record a manual drop-off weighing that credits balance and stock', function () {
+    [$admin, $warga, $category] = adminFixtures();
+
+    $this->actingAs($admin)->post(route('admin.weighings.store'), [
+        'user_id' => $warga->id,
+        'weights' => [$category->id => 3.5],
+    ])->assertSessionHasNoErrors();
+
+    $dropOff = PickupRequest::whereNull('petugas_id')->where('status', 'selesai')->firstOrFail();
+
+    expect((float) $dropOff->total_weight)->toBe(3.5)
+        ->and((float) $dropOff->total_earned)->toBe(12250.0)
+        ->and((float) $category->fresh()->stock)->toBe(13.5)
+        ->and((float) $warga->fresh()->balance)->toBe(12250.0)
+        ->and($dropOff->items()->count())->toBe(1)
+        ->and(LedgerMutation::where('user_id', $warga->id)->where('type', 'kredit')->count())->toBe(1);
+});
+
+test('manual weighing is rejected when no category weight is filled', function () {
+    [$admin, $warga, $category] = adminFixtures();
+
+    $this->actingAs($admin)->post(route('admin.weighings.store'), [
+        'user_id' => $warga->id,
+        'weights' => [$category->id => 0],
+    ])->assertSessionHasErrors('weights.'.$category->id);
+
+    expect((float) $warga->fresh()->balance)->toBe(0.0)
+        ->and((float) $category->fresh()->stock)->toBe(10.0)
+        ->and(PickupRequest::count())->toBe(0);
+});
+
+test('manual weighing only accepts warga accounts', function () {
+    [$admin, , $category] = adminFixtures();
+
+    $this->actingAs($admin)->post(route('admin.weighings.store'), [
+        'user_id' => $admin->id,
+        'weights' => [$category->id => 1],
+    ])->assertSessionHasErrors('user_id');
+
+    expect((float) $category->fresh()->stock)->toBe(10.0)
+        ->and(PickupRequest::count())->toBe(0);
+});
+
+test('admin can export the waste sales recap as a flat CSV table', function () {
+    [$admin, , $category] = adminFixtures();
+
+    $second = WasteCategory::create([
+        'name' => 'Kardus & Kertas Karton',
+        'unit' => 'kg',
+        'buy_price' => 2200,
+        'sell_price' => 3200,
+    ]);
+
+    WasteSale::create([
+        'waste_category_id' => $category->id,
+        'weight' => 4,
+        'price_per_unit' => 5000,
+        'total' => 20000,
+        'buyer' => 'PT Daur Plastik',
+        'sold_at' => today()->toDateString(),
+    ]);
+
+    WasteSale::create([
+        'waste_category_id' => $second->id,
+        'weight' => 6,
+        'price_per_unit' => 3200,
+        'total' => 19200,
+        'buyer' => 'CV Kertas Jaya',
+        'sold_at' => today()->toDateString(),
+    ]);
+
+    $response = $this->actingAs($admin)->get(route('admin.sales.export'));
+
+    $response->assertOk();
+
+    $content = $response->getContent();
+    $lines = array_values(array_filter(explode("\r\n", trim($content))));
+
+    expect($lines)->toHaveCount(3)
+        ->and($lines[0])->toBe("\u{FEFF}Tanggal;Kategori;Berat;Satuan;Harga per Satuan;Total;Pembeli")
+        ->and($content)->toContain('Botol Plastik PET Bersih;4,00;kg;5000,00;20000,00;PT Daur Plastik')
+        ->and($content)->toContain('Kardus & Kertas Karton;6,00;kg;3200,00;19200,00;CV Kertas Jaya')
+        ->and($content)->not->toContain('"');
+});
+
+test('admin dashboard shows incoming waste recap per category', function () {
+    [$admin, $warga, $category] = adminFixtures();
+
+    PickupRequest::create([
+        'user_id' => $warga->id,
+        'pickup_date' => today()->toDateString(),
+        'time_slot' => 'Datang langsung ke kantor',
+        'pickup_address' => 'Antar sendiri ke kantor Bank Sampah Induk',
+        'estimated_notes' => 'Setoran langsung tanpa penjemputan petugas',
+        'status' => 'selesai',
+    ])->items()->create([
+        'waste_category_id' => $category->id,
+        'weight' => 2.5,
+        'unit_price' => 3500,
+        'subtotal' => 8750,
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('admin.dashboard'))
+        ->assertOk()
+        ->assertSee('Sampah Masuk per Kategori')
+        ->assertSee('Botol Plastik PET Bersih');
 });
 
 test('a category used by transactions cannot be deleted', function () {

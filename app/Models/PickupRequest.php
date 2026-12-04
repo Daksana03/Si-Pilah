@@ -22,4 +22,13 @@ class PickupRequest extends Model
     {
         return $this->hasMany(PickupItem::class);
     }
+
+    protected function casts(): array
+    {
+        return [
+            'pickup_date' => 'date',
+            'total_weight' => 'decimal:2',
+            'total_earned' => 'decimal:2',
+        ];
+    }
 }

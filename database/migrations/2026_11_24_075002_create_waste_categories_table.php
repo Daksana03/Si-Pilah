@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     public function up(): void
-{
+    {
         Schema::create('waste_categories', function (Blueprint $table) {
             $table->id();
             $table->string('name'); // Contoh: Botol Plastik PET, Kardus Kering, Kaleng Aluminium
@@ -17,5 +17,5 @@ return new class extends Migration
             $table->text('description')->nullable();
             $table->timestamps();
         });
-}
+    }
 };

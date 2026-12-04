@@ -184,6 +184,7 @@
                         </tbody>
                     </table>
                 </div>
+                @include('partials.pager', ['paginator' => $history])
             @endif
         </section>
     </main>

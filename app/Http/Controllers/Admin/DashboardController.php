@@ -5,11 +5,15 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Commodity;
 use App\Models\CommodityVoucher;
+use App\Models\LedgerMutation;
 use App\Models\PickupItem;
+use App\Models\PickupRequest;
+use App\Models\User;
 use App\Models\WasteCategory;
 use App\Models\WasteSale;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class DashboardController extends Controller
 {
@@ -26,8 +30,18 @@ class DashboardController extends Controller
         $sales = WasteSale::with('category')
             ->orderByDesc('sold_at')
             ->orderByDesc('id')
-            ->take(15)
-            ->get();
+            ->paginate(15);
+
+        $incomingByCategory = PickupItem::with('category')->get()
+            ->groupBy('waste_category_id')
+            ->map(fn ($rows) => [
+                'name' => $rows->first()->category->name,
+                'unit' => $rows->first()->category->unit,
+                'weight' => (float) $rows->sum('weight'),
+                'value' => (float) $rows->sum('subtotal'),
+            ])
+            ->sortByDesc('weight')
+            ->values();
 
         $monthlyRecap = WasteSale::orderByDesc('sold_at')->get()
             ->groupBy(fn (WasteSale $sale) => $sale->sold_at->format('Y-m'))
@@ -39,12 +53,21 @@ class DashboardController extends Controller
             ->take(6)
             ->values();
 
+        $dropOffs = PickupRequest::with(['user', 'items.category'])
+            ->whereNull('petugas_id')
+            ->where('status', 'selesai')
+            ->latest()
+            ->paginate(10);
+
         return view('admin.dashboard', [
             'wasteCategories' => $wasteCategories,
             'commodities' => $commodities,
             'vouchers' => $vouchers,
             'sales' => $sales,
             'monthlyRecap' => $monthlyRecap,
+            'wargaList' => User::where('role', 'warga')->orderBy('name')->get(),
+            'dropOffs' => $dropOffs,
+            'incomingByCategory' => $incomingByCategory,
             'totalWasteStock' => (float) $wasteCategories->sum('stock'),
             'totalCommodityStock' => (int) $commodities->sum('stock'),
             'voucherPending' => $vouchers->count(),
@@ -107,22 +130,54 @@ class DashboardController extends Controller
 
     public function validateVoucher(CommodityVoucher $voucher)
     {
-        if ($voucher->status !== 'aktif') {
-            return back()->withErrors(['voucher' => 'Voucher ini sudah pernah diproses.']);
-        }
+        $voucher = DB::transaction(function () use ($voucher) {
+            // Kunci voucher & stok agar dua validasi bersamaan tidak lolos dua kali
+            $voucher = CommodityVoucher::whereKey($voucher->id)->lockForUpdate()->firstOrFail();
 
-        $commodity = $voucher->commodity;
+            if ($voucher->status !== 'aktif') {
+                throw ValidationException::withMessages(['voucher' => 'Voucher ini sudah pernah diproses.']);
+            }
 
-        if ($commodity->stock < $voucher->quantity) {
-            return back()->withErrors(['voucher' => 'Stok gudang tidak mencukupi untuk memvalidasi voucher '.$voucher->voucher_code.'.']);
-        }
+            $commodity = Commodity::whereKey($voucher->commodity_id)->lockForUpdate()->firstOrFail();
 
-        DB::transaction(function () use ($voucher, $commodity) {
+            if ((int) $commodity->stock < $voucher->quantity) {
+                throw ValidationException::withMessages(['voucher' => 'Stok gudang tidak mencukupi untuk memvalidasi voucher '.$voucher->voucher_code.'.']);
+            }
+
             $commodity->decrement('stock', $voucher->quantity);
             $voucher->update(['status' => 'digunakan']);
+
+            return $voucher;
         });
 
-        return back()->with('success', 'Voucher '.$voucher->voucher_code.' divalidasi. Stok '.$commodity->name.' berkurang '.$voucher->quantity.' '.$commodity->unit.'.');
+        return back()->with('success', 'Voucher '.$voucher->voucher_code.' divalidasi. Stok '.$voucher->commodity->name.' berkurang '.$voucher->quantity.' '.$voucher->commodity->unit.'.');
+    }
+
+    public function exportSales()
+    {
+        $sales = WasteSale::with('category')->orderByDesc('sold_at')->orderByDesc('id')->get();
+
+        // shortcut: Excel locale Indonesia memakai ';' sebagai pemisah kolom, ganti bila locale lain
+        $separator = ';';
+
+        $lines = [implode($separator, ['Tanggal', 'Kategori', 'Berat', 'Satuan', 'Harga per Satuan', 'Total', 'Pembeli'])];
+
+        foreach ($sales as $sale) {
+            $lines[] = implode($separator, [
+                $sale->sold_at->format('Y-m-d'),
+                $sale->category->name,
+                number_format((float) $sale->weight, 2, ',', ''),
+                $sale->category->unit,
+                number_format((float) $sale->price_per_unit, 2, ',', ''),
+                number_format((float) $sale->total, 2, ',', ''),
+                $sale->buyer ?? '-',
+            ]);
+        }
+
+        return response("\u{FEFF}".implode("\r\n", $lines)."\r\n", 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="rekap-penjualan-limbah-'.now()->format('Ymd-His').'.csv"',
+        ]);
     }
 
     public function storeSale(Request $request)
@@ -161,6 +216,95 @@ class DashboardController extends Controller
         });
 
         return back()->with('success', 'Penjualan ke pabrik dicatat: '.number_format($weight, 2, ',', '.').' '.$category->unit.' '.$category->name.', kas masuk Rp '.number_format($total, 0, ',', '.').'.');
+    }
+
+    public function storeDropOff(Request $request)
+    {
+        $validated = $request->validate([
+            'user_id' => ['required', 'integer', 'exists:users,id'],
+            'weights' => ['required', 'array'],
+            'weights.*' => ['nullable', 'numeric', 'min:0.1', 'max:500'],
+        ], [
+            'user_id.required' => 'Pilih warga yang menyetor sampah.',
+            'weights.*.min' => 'Berat per kategori minimal 0,1 kg.',
+        ]);
+
+        $warga = User::where('role', 'warga')->find($validated['user_id']);
+
+        if (! $warga) {
+            return back()->withErrors(['user_id' => 'Akun yang dipilih bukan warga / nasabah.']);
+        }
+
+        $weights = collect($validated['weights'])
+            ->map(fn ($weight) => round((float) $weight, 2))
+            ->filter(fn ($weight) => $weight > 0);
+
+        if ($weights->isEmpty()) {
+            return back()->withErrors(['weights' => 'Isi minimal satu kategori sampah dengan berat lebih dari 0 kg.']);
+        }
+
+        $categories = WasteCategory::whereIn('id', $weights->keys())->get()->keyBy('id');
+
+        if ($categories->count() !== $weights->count()) {
+            return back()->withErrors(['weights' => 'Kategori sampah yang dipilih tidak ditemukan.']);
+        }
+
+        // Setoran langsung ditandai petugas_id null; penimbangan petugas selalu mengisi petugas_id.
+        $dropOff = DB::transaction(function () use ($warga, $weights, $categories) {
+            // Kunci saldo agar dua input bersamaan tidak menimpa satu sama lain
+            $warga = User::whereKey($warga->id)->lockForUpdate()->firstOrFail();
+
+            $dropOff = PickupRequest::create([
+                'user_id' => $warga->id,
+                'pickup_date' => today()->toDateString(),
+                'time_slot' => 'Datang langsung ke kantor',
+                'pickup_address' => 'Antar sendiri ke kantor Bank Sampah Induk',
+                'estimated_notes' => 'Setoran langsung tanpa penjemputan petugas',
+                'status' => 'selesai',
+            ]);
+
+            $totalWeight = 0.0;
+            $totalEarned = 0.0;
+
+            foreach ($weights as $categoryId => $weight) {
+                $category = $categories[$categoryId];
+                $unitPrice = (float) $category->buy_price; // harga dikunci saat transaksi
+                $subtotal = round($unitPrice * $weight, 2);
+
+                $dropOff->items()->create([
+                    'waste_category_id' => $category->id,
+                    'weight' => $weight,
+                    'unit_price' => $unitPrice,
+                    'subtotal' => $subtotal,
+                ]);
+
+                $category->increment('stock', $weight);
+
+                $totalWeight += $weight;
+                $totalEarned += $subtotal;
+            }
+
+            $newBalance = (float) $warga->balance + $totalEarned;
+
+            $dropOff->update([
+                'total_weight' => round($totalWeight, 2),
+                'total_earned' => $totalEarned,
+            ]);
+
+            $warga->update(['balance' => $newBalance]);
+
+            LedgerMutation::create([
+                'user_id' => $warga->id,
+                'type' => 'kredit',
+                'amount' => $totalEarned,
+                'balance_after' => $newBalance,
+                'description' => sprintf('Setoran langsung %.2f kg (timbangan manual #%d)', $totalWeight, $dropOff->id),
+            ]);
+
+            return $dropOff;
+        });
+
+        return back()->with('success', 'Setoran langsung '.$warga->name.' tercatat: '.number_format((float) $dropOff->total_weight, 2, ',', '.').' kg, saldo masuk Rp '.number_format((float) $dropOff->total_earned, 0, ',', '.').'.');
     }
 
     /**

@@ -81,6 +81,7 @@
             <button type="button" class="tab-btn" data-target="tab-komoditas">🌾 Tukar Komoditas</button>
             <button type="button" class="tab-btn" data-target="tab-ledger">📒 Buku Besar (Ledger)</button>
             <button type="button" class="tab-btn" data-target="tab-harga">🏷️ Daftar Harga Sampah</button>
+            <button type="button" class="tab-btn" data-target="tab-profil">👤 Profil Saya</button>
         </nav>
 
         <!-- TAB 1: AJUKAN PENJEMPUTAN & STATUS ANTREAN -->
@@ -141,10 +142,16 @@
                                         <div class="pickup-result">
                                             Bobot Valid: <strong>{{ $pickup->total_weight }} Kg</strong> | Saldo Masuk: <strong>+Rp {{ number_format($pickup->total_earned, 0, ',', '.') }}</strong>
                                         </div>
+                                    @elseif ($pickup->status === 'menunggu')
+                                        <form action="{{ route('warga.pickup.cancel', $pickup) }}" method="POST" style="margin-top: 0.6rem;">
+                                            @csrf
+                                            <button type="submit" class="btn btn-sm btn-ghost">Batalkan Pengajuan</button>
+                                        </form>
                                     @endif
                                 </div>
                             @endforeach
                         </div>
+                        @include('partials.pager', ['paginator' => $pickups])
                     @endif
                 </div>
             </div>
@@ -245,6 +252,7 @@
                             </tbody>
                         </table>
                     </div>
+                    @include('partials.pager', ['paginator' => $mutations])
                 @endif
             </div>
         </section>
@@ -276,6 +284,31 @@
                         </tbody>
                     </table>
                 </div>
+            </div>
+        </section>
+        <!-- TAB 5: PROFIL WARGA -->
+        <section id="tab-profil" class="tab-panel">
+            <div class="card">
+                <div class="card-header">
+                    <h3>Profil &amp; Kontak</h3>
+                    <p>Alamat ini otomatis terisi pada form penjemputan. Email dipakai untuk masuk dan tidak dapat diubah di sini.</p>
+                </div>
+                <form action="{{ route('warga.profile.update') }}" method="POST" class="form-stack">
+                    @csrf
+                    <div class="form-group">
+                        <label for="profile-email">Email</label>
+                        <input type="email" id="profile-email" value="{{ $user->email }}" disabled>
+                    </div>
+                    <div class="form-group">
+                        <label for="profile-phone">Nomor WhatsApp / Telepon</label>
+                        <input type="text" id="profile-phone" name="phone" value="{{ old('phone', $user->phone) }}" placeholder="Contoh: 0812 3456 7890">
+                    </div>
+                    <div class="form-group">
+                        <label for="profile-address">Alamat Rumah</label>
+                        <textarea id="profile-address" name="address" rows="2" placeholder="Contoh: Jl. Melati No. 14, RT 03/RW 05">{{ old('address', $user->address) }}</textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Simpan Profil</button>
+                </form>
             </div>
         </section>
     </main>

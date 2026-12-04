@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\LedgerMutation;
 use App\Models\PickupItem;
 use App\Models\PickupRequest;
+use App\Models\User;
 use App\Models\WasteCategory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -27,8 +28,7 @@ class DashboardController extends Controller
             ->where('petugas_id', $petugas->id)
             ->where('status', 'selesai')
             ->latest()
-            ->take(10)
-            ->get();
+            ->paginate(10);
 
         $wasteCategories = WasteCategory::orderBy('name')->get();
 
@@ -184,7 +184,7 @@ class DashboardController extends Controller
             $totalEarned += $subtotal;
         }
 
-        $warga = $pickup->user;
+        $warga = User::whereKey($pickup->user_id)->lockForUpdate()->firstOrFail();
         $newBalance = (float) $warga->balance + $totalEarned;
 
         $pickup->update([

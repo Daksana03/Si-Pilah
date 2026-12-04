@@ -4,10 +4,10 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use Exception;
 use GuzzleHttp\Client;
 use Illuminate\Support\Facades\Auth;
 use Laravel\Socialite\Facades\Socialite;
-use Exception;
 
 class GoogleAuthController extends Controller
 {
@@ -21,16 +21,22 @@ class GoogleAuthController extends Controller
         try {
             $driver = Socialite::driver('google');
 
-            // Bypass local Windows SSL cert issue during development
-            if (app()->isLocal()) {
+            // Hanya untuk sertifikat lokal yang bermasalah; aktif lewat GOOGLE_INSECURE_HTTP=true
+            if (config('services.google.insecure_http')) {
                 $driver->setHttpClient(new Client(['verify' => false]));
             }
 
             $googleUser = $driver->user();
 
+            if (! ($googleUser->user['email_verified'] ?? false)) {
+                return redirect()->route('login')->withErrors([
+                    'email' => 'Email Google Anda belum terverifikasi sehingga belum bisa dipakai masuk.',
+                ]);
+            }
+
             $user = User::where('google_id', $googleUser->getId())
-                        ->orWhere('email', $googleUser->getEmail())
-                        ->first();
+                ->orWhere('email', $googleUser->getEmail())
+                ->first();
 
             if ($user) {
                 // Batasan Sistem #7: Google OAuth is exclusively for Warga (Nasabah)
@@ -40,7 +46,7 @@ class GoogleAuthController extends Controller
                     ]);
                 }
 
-                if (!$user->google_id) {
+                if (! $user->google_id) {
                     $user->update(['google_id' => $googleUser->getId()]);
                 }
             } else {
@@ -59,8 +65,10 @@ class GoogleAuthController extends Controller
             return redirect()->intended('/warga/dashboard');
 
         } catch (Exception $e) {
+            report($e);
+
             return redirect()->route('login')->withErrors([
-                'email' => 'Autentikasi Google gagal: ' . $e->getMessage(),
+                'email' => 'Autentikasi Google gagal. Silakan coba lagi atau masuk dengan email & kata sandi.',
             ]);
         }
     }

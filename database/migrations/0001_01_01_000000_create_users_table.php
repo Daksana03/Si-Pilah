@@ -11,20 +11,20 @@ return new class extends Migration
      */
     public function up(): void
     {
-    Schema::create('users', function (Blueprint $table) {
-        $table->id();
-        $table->string('name');
-        $table->string('email')->unique();
-        $table->string('google_id')->nullable()->unique();
-        $table->enum('role', ['warga', 'petugas', 'admin'])->default('warga');
-        $table->string('phone')->nullable();
-        $table->text('address')->nullable();
-        $table->decimal('balance', 12, 2)->default(0); // Saldo tabungan digital
-        $table->timestamp('email_verified_at')->nullable();
-        $table->string('password')->nullable(); // Nullable untuk login Google OAuth
-        $table->rememberToken();
-        $table->timestamps();
-    });
+        Schema::create('users', function (Blueprint $table) {
+            $table->id();
+            $table->string('name');
+            $table->string('email')->unique();
+            $table->string('google_id')->nullable()->unique();
+            $table->enum('role', ['warga', 'petugas', 'admin'])->default('warga');
+            $table->string('phone')->nullable();
+            $table->text('address')->nullable();
+            $table->decimal('balance', 12, 2)->default(0); // Saldo tabungan digital
+            $table->timestamp('email_verified_at')->nullable();
+            $table->string('password')->nullable(); // Nullable untuk login Google OAuth
+            $table->rememberToken();
+            $table->timestamps();
+        });
     }
 
     /**

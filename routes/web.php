@@ -1,10 +1,19 @@
 <?php
 
+use App\Http\Controllers\Admin\CategoryController as AdminCategoryController;
+use App\Http\Controllers\Admin\CommodityController as AdminCommodityController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
+use App\Http\Controllers\Admin\DropOffController as AdminDropOffController;
+use App\Http\Controllers\Admin\VoucherController as AdminVoucherController;
+use App\Http\Controllers\Admin\WasteSaleController as AdminWasteSaleController;
 use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Petugas\DashboardController as PetugasDashboardController;
+use App\Http\Controllers\Petugas\WeighingController as PetugasWeighingController;
 use App\Http\Controllers\Warga\DashboardController as WargaDashboardController;
+use App\Http\Controllers\Warga\PickupController as WargaPickupController;
+use App\Http\Controllers\Warga\ProfileController as WargaProfileController;
+use App\Http\Controllers\Warga\RedemptionController as WargaRedemptionController;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
@@ -44,35 +53,35 @@ Route::post('/logout', [LoginController::class, 'logout'])->name('logout')->midd
 // 4. Role-Protected Dashboards (Using CheckRole Middleware)
 Route::middleware(['auth', 'role:petugas'])->prefix('petugas')->name('petugas.')->group(function () {
     Route::get('/dashboard', [PetugasDashboardController::class, 'index'])->name('dashboard');
-    Route::post('/pickup/{pickup}/start', [PetugasDashboardController::class, 'start'])->name('pickup.start');
-    Route::post('/pickup/{pickup}/weigh', [PetugasDashboardController::class, 'weigh'])->name('pickup.weigh');
-    Route::post('/pickup/{pickup}/reweigh', [PetugasDashboardController::class, 'reweigh'])->name('pickup.reweigh');
-    Route::post('/pickup/{pickup}/cancel-weigh', [PetugasDashboardController::class, 'cancelWeigh'])->name('pickup.cancel-weigh');
-    Route::post('/pickup/{pickup}/finish', [PetugasDashboardController::class, 'finish'])->name('pickup.finish');
+    Route::post('/pickup/{pickup}/start', [PetugasWeighingController::class, 'start'])->name('pickup.start');
+    Route::post('/pickup/{pickup}/weigh', [PetugasWeighingController::class, 'weigh'])->name('pickup.weigh');
+    Route::post('/pickup/{pickup}/reweigh', [PetugasWeighingController::class, 'reweigh'])->name('pickup.reweigh');
+    Route::post('/pickup/{pickup}/cancel-weigh', [PetugasWeighingController::class, 'cancelWeigh'])->name('pickup.cancel-weigh');
+    Route::post('/pickup/{pickup}/finish', [PetugasWeighingController::class, 'finish'])->name('pickup.finish');
 });
 
 Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
 
-    Route::post('/categories', [AdminDashboardController::class, 'storeCategory'])->name('categories.store');
-    Route::put('/categories/{category}', [AdminDashboardController::class, 'updateCategory'])->name('categories.update');
-    Route::delete('/categories/{category}', [AdminDashboardController::class, 'destroyCategory'])->name('categories.destroy');
+    Route::post('/categories', [AdminCategoryController::class, 'store'])->name('categories.store');
+    Route::put('/categories/{category}', [AdminCategoryController::class, 'update'])->name('categories.update');
+    Route::delete('/categories/{category}', [AdminCategoryController::class, 'destroy'])->name('categories.destroy');
 
-    Route::post('/commodities', [AdminDashboardController::class, 'storeCommodity'])->name('commodities.store');
-    Route::put('/commodities/{commodity}', [AdminDashboardController::class, 'updateCommodity'])->name('commodities.update');
-    Route::delete('/commodities/{commodity}', [AdminDashboardController::class, 'destroyCommodity'])->name('commodities.destroy');
+    Route::post('/commodities', [AdminCommodityController::class, 'store'])->name('commodities.store');
+    Route::put('/commodities/{commodity}', [AdminCommodityController::class, 'update'])->name('commodities.update');
+    Route::delete('/commodities/{commodity}', [AdminCommodityController::class, 'destroy'])->name('commodities.destroy');
 
-    Route::post('/weighings', [AdminDashboardController::class, 'storeDropOff'])->name('weighings.store');
+    Route::post('/weighings', [AdminDropOffController::class, 'store'])->name('weighings.store');
 
-    Route::post('/vouchers/{voucher}/validate', [AdminDashboardController::class, 'validateVoucher'])->name('vouchers.validate');
-    Route::get('/sales/export', [AdminDashboardController::class, 'exportSales'])->name('sales.export');
-    Route::post('/sales', [AdminDashboardController::class, 'storeSale'])->name('sales.store');
+    Route::post('/vouchers/{voucher}/validate', [AdminVoucherController::class, 'validate'])->name('vouchers.validate');
+    Route::get('/sales/export', [AdminWasteSaleController::class, 'export'])->name('sales.export');
+    Route::post('/sales', [AdminWasteSaleController::class, 'store'])->name('sales.store');
 });
 
 Route::middleware(['auth', 'role:warga'])->prefix('warga')->name('warga.')->group(function () {
     Route::get('/dashboard', [WargaDashboardController::class, 'index'])->name('dashboard');
-    Route::post('/pickup', [WargaDashboardController::class, 'storePickup'])->name('pickup.store');
-    Route::post('/pickup/{pickup}/cancel', [WargaDashboardController::class, 'cancelPickup'])->name('pickup.cancel');
-    Route::post('/profile', [WargaDashboardController::class, 'updateProfile'])->name('profile.update');
-    Route::post('/redeem', [WargaDashboardController::class, 'redeemCommodity'])->name('commodity.redeem');
+    Route::post('/pickup', [WargaPickupController::class, 'store'])->name('pickup.store');
+    Route::post('/pickup/{pickup}/cancel', [WargaPickupController::class, 'cancel'])->name('pickup.cancel');
+    Route::post('/profile', [WargaProfileController::class, 'update'])->name('profile.update');
+    Route::post('/redeem', [WargaRedemptionController::class, 'store'])->name('commodity.redeem');
 });

@@ -6,6 +6,7 @@ use App\Models\LedgerMutation;
 use App\Models\PickupRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 
 uses(RefreshDatabase::class);
 
@@ -46,6 +47,104 @@ test('dashboard script remembers the active tab across redirects', function () {
         ->toContain('localStorage.getItem(tabStorageKey)');
 });
 
+test('a pickup slot that already ended today is rejected', function () {
+    $warga = User::factory()->create(['role' => 'warga']);
+
+    $this->travelTo(Carbon::parse('2026-12-04 11:30:00'));
+
+    $this->actingAs($warga)->post(route('warga.pickup.store'), [
+        'pickup_date' => '2026-12-04',
+        'time_slot' => 'Pagi (08:00 - 11:00)',
+        'pickup_address' => 'Jl. Melati No. 14, RT 03/RW 05',
+        'estimated_notes' => 'Botol plastik PET',
+    ])->assertSessionHasErrors('time_slot');
+
+    expect(PickupRequest::count())->toBe(0);
+});
+
+test('a pickup slot that closes in less than an hour is rejected', function () {
+    $warga = User::factory()->create(['role' => 'warga']);
+
+    $this->travelTo(Carbon::parse('2026-12-04 10:30:00'));
+
+    $this->actingAs($warga)->post(route('warga.pickup.store'), [
+        'pickup_date' => '2026-12-04',
+        'time_slot' => 'Pagi (08:00 - 11:00)',
+        'pickup_address' => 'Jl. Melati No. 14, RT 03/RW 05',
+        'estimated_notes' => 'Botol plastik PET',
+    ])->assertSessionHasErrors('time_slot');
+
+    expect(PickupRequest::count())->toBe(0);
+});
+
+test('a pickup slot with enough remaining time today is accepted', function () {
+    $warga = User::factory()->create(['role' => 'warga']);
+
+    $this->travelTo(Carbon::parse('2026-12-04 08:00:00'));
+
+    $this->actingAs($warga)->post(route('warga.pickup.store'), [
+        'pickup_date' => '2026-12-04',
+        'time_slot' => 'Pagi (08:00 - 11:00)',
+        'pickup_address' => 'Jl. Melati No. 14, RT 03/RW 05',
+        'estimated_notes' => 'Botol plastik PET',
+    ])->assertSessionHasNoErrors();
+
+    expect(PickupRequest::count())->toBe(1);
+});
+
+test('a pickup for a future date is accepted even when today sessions are closed', function () {
+    $warga = User::factory()->create(['role' => 'warga']);
+
+    $this->travelTo(Carbon::parse('2026-12-04 16:30:00'));
+
+    $this->actingAs($warga)->post(route('warga.pickup.store'), [
+        'pickup_date' => '2026-12-05',
+        'time_slot' => 'Sore (14:00 - 17:00)',
+        'pickup_address' => 'Jl. Melati No. 14, RT 03/RW 05',
+        'estimated_notes' => 'Botol plastik PET',
+    ])->assertSessionHasNoErrors();
+
+    expect(PickupRequest::count())->toBe(1);
+});
+
+test('an unknown pickup slot is rejected', function () {
+    $warga = User::factory()->create(['role' => 'warga']);
+
+    $this->actingAs($warga)->post(route('warga.pickup.store'), [
+        'pickup_date' => today()->addDay()->toDateString(),
+        'time_slot' => 'Malam (20:00 - 22:00)',
+        'pickup_address' => 'Jl. Melati No. 14, RT 03/RW 05',
+        'estimated_notes' => 'Botol plastik PET',
+    ])->assertSessionHasErrors('time_slot');
+
+    expect(PickupRequest::count())->toBe(0);
+});
+
+test('pickup date defaults to today while a session is still open', function () {
+    $warga = User::factory()->create(['role' => 'warga']);
+
+    $this->travelTo(Carbon::parse('2026-12-04 08:00:00'));
+
+    $this->actingAs($warga)
+        ->get(route('warga.dashboard'))
+        ->assertOk()
+        ->assertSee('min="2026-12-04"', false)
+        ->assertSee('value="2026-12-04"', false);
+});
+
+test('pickup date defaults to tomorrow when every session today is closed', function () {
+    $warga = User::factory()->create(['role' => 'warga']);
+
+    $this->travelTo(Carbon::parse('2026-12-04 16:30:00'));
+
+    $this->actingAs($warga)
+        ->get(route('warga.dashboard'))
+        ->assertOk()
+        ->assertSee('min="2026-12-05"', false)
+        ->assertSee('value="2026-12-05"', false)
+        ->assertDontSee('value="2026-12-04"', false);
+});
+
 test('warga can cancel a pickup that is still waiting', function () {
     $warga = User::factory()->create(['role' => 'warga']);
     $pickup = pickupFor($warga, 'menunggu');
@@ -80,18 +179,29 @@ test('a warga cannot cancel another warga pickup', function () {
     expect($pickup->fresh()->status)->toBe('menunggu');
 });
 
-test('warga can update phone and address from the profile tab', function () {
+test('warga can update name, phone and address from the profile tab', function () {
     $warga = User::factory()->create(['role' => 'warga']);
 
     $this->actingAs($warga)->post(route('warga.profile.update'), [
+        'name' => 'Siti Rahmawati',
         'phone' => '081234567890',
         'address' => 'Jl. Melati No. 14, RT 03/RW 05',
     ])->assertSessionHasNoErrors();
 
     $warga->refresh();
 
-    expect($warga->phone)->toBe('081234567890')
+    expect($warga->name)->toBe('Siti Rahmawati')
+        ->and($warga->phone)->toBe('081234567890')
         ->and($warga->address)->toBe('Jl. Melati No. 14, RT 03/RW 05');
+});
+
+test('profile update requires a name', function () {
+    $warga = User::factory()->create(['role' => 'warga']);
+
+    $this->actingAs($warga)->post(route('warga.profile.update'), [
+        'name' => '',
+        'phone' => '081234567890',
+    ])->assertSessionHasErrors('name');
 });
 
 test('ledger history is paginated instead of truncated', function () {

@@ -97,7 +97,7 @@
                         <div class="form-row">
                             <div class="form-group">
                                 <label for="pickup_date">Tanggal Penjemputan</label>
-                                <input type="date" id="pickup_date" name="pickup_date" min="{{ date('Y-m-d') }}" value="{{ old('pickup_date', date('Y-m-d')) }}" required>
+                                <input type="date" id="pickup_date" name="pickup_date" min="{{ $defaultPickupDate }}" value="{{ old('pickup_date', $defaultPickupDate) }}" required>
                             </div>
                             <div class="form-group">
                                 <label for="time_slot">Sesi Waktu</label>
@@ -295,6 +295,10 @@
                 </div>
                 <form action="{{ route('warga.profile.update') }}" method="POST" class="form-stack">
                     @csrf
+                    <div class="form-group">
+                        <label for="profile-name">Nama Lengkap</label>
+                        <input type="text" id="profile-name" name="name" value="{{ old('name', $user->name) }}" required>
+                    </div>
                     <div class="form-group">
                         <label for="profile-email">Email</label>
                         <input type="email" id="profile-email" value="{{ $user->email }}" disabled>

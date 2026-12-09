@@ -26,6 +26,8 @@ class DashboardController extends Controller
             ->where('status', 'selesai')
             ->sum('total_weight');
 
+        $defaultPickupDate = PickupController::earliestRequestableDate();
+
         return view('warga.dashboard', compact(
             'user',
             'wasteCategories',
@@ -33,7 +35,8 @@ class DashboardController extends Controller
             'pickups',
             'mutations',
             'vouchers',
-            'totalWeightSetor'
+            'totalWeightSetor',
+            'defaultPickupDate'
         ));
     }
 }

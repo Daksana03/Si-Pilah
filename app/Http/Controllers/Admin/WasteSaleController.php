@@ -7,6 +7,7 @@ use App\Models\WasteCategory;
 use App\Models\WasteSale;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class WasteSaleController extends Controller
 {
@@ -23,16 +24,18 @@ class WasteSaleController extends Controller
             'weight.min' => 'Berat penjualan minimal 0,01.',
         ]);
 
-        $category = WasteCategory::findOrFail($validated['waste_category_id']);
+        $category = null;
         $weight = round((float) $validated['weight'], 2);
-
-        if ((float) $category->stock < $weight) {
-            return back()->withErrors(['weight' => 'Stok terkumpul '.$category->name.' hanya '.number_format((float) $category->stock, 2, ',', '.').' '.$category->unit.'.']);
-        }
-
         $total = round((float) $validated['price_per_unit'] * $weight, 2);
 
-        DB::transaction(function () use ($category, $validated, $weight, $total) {
+        DB::transaction(function () use ($validated, $weight, $total, &$category) {
+            // Kunci baris kategori agar dua penjualan bersamaan tidak membuat stok minus
+            $category = WasteCategory::whereKey($validated['waste_category_id'])->lockForUpdate()->firstOrFail();
+
+            if ((float) $category->stock < $weight) {
+                throw ValidationException::withMessages(['weight' => 'Stok terkumpul '.$category->name.' hanya '.number_format((float) $category->stock, 2, ',', '.').' '.$category->unit.'.']);
+            }
+
             WasteSale::create([
                 'waste_category_id' => $category->id,
                 'weight' => $weight,

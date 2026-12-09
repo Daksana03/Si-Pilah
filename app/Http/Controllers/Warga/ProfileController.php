@@ -12,8 +12,11 @@ class ProfileController extends Controller
     public function update(Request $request)
     {
         $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
             'phone' => ['nullable', 'string', 'max:25'],
             'address' => ['nullable', 'string', 'max:255'],
+        ], [
+            'name.required' => 'Nama wajib diisi.',
         ]);
 
         /** @var User $user */
